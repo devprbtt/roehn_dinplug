@@ -28,3 +28,11 @@ The config flow asks for:
 ## Validation
 
 This repository includes GitHub Actions for HACS validation and Home Assistant Hassfest validation.
+
+## Savant profile
+
+The matching RacePoint Blueprint profile is available at
+[`savant_profiles/absolute controls_dinplug.xml`](savant_profiles/absolute%20controls_dinplug.xml).
+
+Version 3.02 corrects two-address `GETLOAD` commands, `R:LOAD` response parsing,
+the duplicate lux status-message name, and keep-alive acknowledgement handling.

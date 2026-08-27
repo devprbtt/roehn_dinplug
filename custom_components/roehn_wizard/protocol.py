@@ -168,12 +168,21 @@ def parse_devices_response(data: bytes, source_ip: str) -> tuple[list[DeviceInfo
         if pos + 40 > len(data):
             break
         serial = data[pos + 28 : pos + 34]
+        hsnet_id = data[pos + 3] | (data[pos + 4] << 8)
+        # Some GPLUG modules report an all-zero serial number.  Use the stable,
+        # controller-assigned HSNet ID so those modules do not collapse into a
+        # single Home Assistant device/entity identity.
+        serial_hex = (
+            f"HSNET:{hsnet_id}"
+            if not any(serial)
+            else ":".join(f"{byte:02X}" for byte in serial)
+        )
         devices.append(
             DeviceInfo(
                 processor_ip=source_ip,
                 status=data[pos],
                 port=data[pos + 1],
-                hsnet_id=data[pos + 3] | (data[pos + 4] << 8),
+                hsnet_id=hsnet_id,
                 device_id=data[pos + 5] | (data[pos + 6] << 8),
                 dev_model=data[pos + 7],
                 fw=f"{data[pos + 8]}.{data[pos + 9]}.{data[pos + 10]}",
@@ -182,7 +191,7 @@ def parse_devices_response(data: bytes, source_ip: str) -> tuple[list[DeviceInfo
                 .decode("ascii", errors="ignore")
                 .replace("\x00", "")
                 .strip(),
-                serial_hex=":".join(f"{b:02X}" for b in serial),
+                serial_hex=serial_hex,
                 crc=(data[pos + 34] << 8) | data[pos + 35],
                 eeprom_address=data[pos + 36] | (data[pos + 37] << 8),
                 bitmap=data[pos + 38] | (data[pos + 39] << 8),
