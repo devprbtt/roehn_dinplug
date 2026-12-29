@@ -88,6 +88,8 @@ class RoehnDimmerLight(CoordinatorEntity[RoehnCoordinator], LightEntity):
         self.description = description
         self._is_on = False
         self._brightness: int | None = None
+        # Level restored by a plain turn_on. Never 0, or the light would stay off.
+        self._last_level = 100
 
         self._attr_name = f"Channel {description.channel}"
         serial_token = description.serial_hex.lower().replace(":", "")
@@ -107,12 +109,19 @@ class RoehnDimmerLight(CoordinatorEntity[RoehnCoordinator], LightEntity):
 
     async def async_added_to_hass(self) -> None:
         await super().async_added_to_hass()
+        self._remember_level(self.coordinator.get_load_level(self._address, self.description.channel))
         self.async_on_remove(self.coordinator.async_add_load_listener(self._handle_load_feedback))
+
+    def _remember_level(self, level: int | None) -> None:
+        """Keep the last level at which the light was on."""
+        if level is not None and level > 0:
+            self._last_level = level
 
     @callback
     def _handle_load_feedback(self, device_address: int, channel: int, level: int) -> None:
         if device_address != self._address or channel != self.description.channel:
             return
+        self._remember_level(level)
         self.async_write_ha_state()
 
     @property
@@ -153,12 +162,12 @@ class RoehnDimmerLight(CoordinatorEntity[RoehnCoordinator], LightEntity):
         if device is None:
             return
 
-        if ATTR_BRIGHTNESS in kwargs:
-            level = _brightness_to_level(int(kwargs[ATTR_BRIGHTNESS])) if self.description.supports_brightness else 100
-        elif self._brightness is not None:
-            level = _brightness_to_level(self._brightness) if self.description.supports_brightness else 100
-        else:
+        if not self.description.supports_brightness:
             level = 100
+        elif ATTR_BRIGHTNESS in kwargs:
+            level = _brightness_to_level(int(kwargs[ATTR_BRIGHTNESS]))
+        else:
+            level = self._last_level
 
         await self.coordinator.async_set_load(
             _resolve_control_address(device),
@@ -166,6 +175,7 @@ class RoehnDimmerLight(CoordinatorEntity[RoehnCoordinator], LightEntity):
             level,
         )
 
+        self._remember_level(level)
         self._is_on = level > 0
         self._brightness = _level_to_brightness(level) if self.description.supports_brightness else None
         self.async_write_ha_state()
@@ -245,7 +255,10 @@ def _resolve_control_address(device: DeviceInfo) -> int:
 
 
 def _brightness_to_level(brightness: int) -> int:
-    return max(0, min(100, round((brightness / 255) * 100)))
+    if brightness <= 0:
+        return 0
+    # The lowest brightness steps would round to 0 and switch the light off.
+    return max(1, min(100, round((brightness / 255) * 100)))
 
 
 def _level_to_brightness(level: int) -> int:
